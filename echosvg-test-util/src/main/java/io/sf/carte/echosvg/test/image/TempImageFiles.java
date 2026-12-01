@@ -92,16 +92,26 @@ public class TempImageFiles implements ImageFileBuilder {
 	@Override
 	public Path createImageFile(String imageNameWithExtension) throws IOException {
 		if (projectBuildPath != null) {
-			if (Files.exists(projectBuildPath)) {
-				Path imgDir = projectBuildPath.resolve(imageSubpath);
-				if (!Files.exists(imgDir)) {
-					Files.createDirectories(imgDir);
+			if (!Files.exists(projectBuildPath)) {
+				Path pRoot = projectBuildPath.getParent();
+				if (Files.exists(pRoot)) {
+					Files.createDirectory(projectBuildPath);
+					return createStdImageFile(imageNameWithExtension);
 				}
-				return imgDir.resolve(imageNameWithExtension);
+			} else {
+				return createStdImageFile(imageNameWithExtension);
 			}
 		}
 
 		return Files.createTempFile("TempImageFiles", imageNameWithExtension);
+	}
+
+	private Path createStdImageFile(String imageNameWithExtension) throws IOException {
+		Path imgDir = projectBuildPath.resolve(imageSubpath);
+		if (!Files.exists(imgDir)) {
+			Files.createDirectories(imgDir);
+		}
+		return imgDir.resolve(imageNameWithExtension);
 	}
 
 }
