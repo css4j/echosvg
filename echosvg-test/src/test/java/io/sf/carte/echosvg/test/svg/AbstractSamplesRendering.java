@@ -479,7 +479,7 @@ public class AbstractSamplesRendering {
 	 * @throws IOException         if an I/O error occurs.
 	 */
 	void testHTML(String file) throws TranscoderException, IOException {
-		testHTML(file, null, null);
+		testHTML(file, null, SVGRenderingAccuracyTest.DEFAULT_MEDIUM);
 	}
 
 	/**

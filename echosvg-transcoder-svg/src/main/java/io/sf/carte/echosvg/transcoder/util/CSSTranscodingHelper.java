@@ -65,6 +65,7 @@ import io.sf.carte.doc.style.css.CSSMediaException;
 import io.sf.carte.doc.style.css.CSSTypedValue;
 import io.sf.carte.doc.style.css.CSSValue;
 import io.sf.carte.doc.style.css.CSSValue.CssType;
+import io.sf.carte.doc.style.css.CSSValue.Type;
 import io.sf.carte.doc.style.css.ColorSpace;
 import io.sf.carte.doc.style.css.DeclarationFormattingContext;
 import io.sf.carte.doc.style.css.RGBAColor;
@@ -87,10 +88,12 @@ import io.sf.carte.doc.style.css.om.ComputedCSSStyle;
 import io.sf.carte.doc.style.css.om.DefaultStyleFormattingContext;
 import io.sf.carte.doc.style.css.property.ColorIdentifiers;
 import io.sf.carte.doc.style.css.property.NumberValue;
+import io.sf.carte.doc.style.css.property.StyleValue;
 import io.sf.carte.doc.style.css.property.ValueFactory;
 import io.sf.carte.doc.xml.dtd.DefaultEntityResolver;
 import io.sf.carte.echosvg.anim.dom.SVG12DOMImplementation;
 import io.sf.carte.echosvg.anim.dom.SVGDOMImplementation;
+import io.sf.carte.echosvg.anim.dom.SVGOMSVGElement;
 import io.sf.carte.echosvg.transcoder.DefaultErrorHandler;
 import io.sf.carte.echosvg.transcoder.ErrorHandler;
 import io.sf.carte.echosvg.transcoder.SVGAbstractTranscoder;
@@ -101,8 +104,10 @@ import io.sf.carte.echosvg.transcoder.TranscoderOutput;
 import io.sf.carte.echosvg.transcoder.TranscodingHints;
 import io.sf.carte.echosvg.transcoder.image.ImageTranscoder;
 import io.sf.carte.echosvg.transcoder.image.PNGTranscoder;
-import io.sf.carte.echosvg.transcoder.impl.SizingHelper;
+import io.sf.carte.echosvg.transcoder.impl.TranscoderSizingHelper;
+import io.sf.carte.echosvg.util.CSSConstants;
 import io.sf.carte.echosvg.util.ParsedURL;
+import io.sf.carte.echosvg.util.SVG12Constants;
 import io.sf.carte.echosvg.util.SVGConstants;
 import io.sf.carte.util.SimpleWriter;
 import io.sf.carte.util.agent.AgentUtil;
@@ -856,14 +861,20 @@ public class CSSTranscodingHelper {
 			docType = document.getDoctype();
 		}
 
+		boolean cssContext = false;
 		// The svg root must be a SVG element
 		if (!SVGConstants.SVG_SVG_TAG.equals(svgRoot.getLocalName())) {
+			cssContext = true;
 			docType = null;
 			if (selector == null) {
 				svgRoot = document.getElementsByTagNameNS("*", "svg").item(0);
 				if (svgRoot == null) {
 					String msg = "Document contains no <svg> elements.";
 					throw new TranscoderException(msg);
+				}
+				if (!SVGConstants.SVG_NAMESPACE_URI.equals(svgRoot.getNamespaceURI())) {
+					throw new TranscoderException(
+							"<svg> is not in the svg namespace, please use a different parser.");
 				}
 			} else {
 				// Before throwing the exception, sanitize possibly untrusted
@@ -874,10 +885,6 @@ public class CSSTranscodingHelper {
 				throw new TranscoderException(msg);
 			}
 		}
-
-		// We are in CSS context, need to apply some rules
-		// see https://svgwg.org/specs/integration/#svg-css-sizing
-		SizingHelper.defaultDimensions(svgRoot);
 
 		boolean isSVG12;
 		String version = svgRoot.getAttribute("version");
@@ -914,6 +921,11 @@ public class CSSTranscodingHelper {
 		String userSheetUri = (String) transcoder.getTranscodingHints()
 				.get(SVGAbstractTranscoder.KEY_USER_STYLESHEET_URI);
 
+		// Set a DeviceFactory
+		MyDeviceFactory devFactory = new MyDeviceFactory();
+		document.getImplementation().setDeviceFactory(devFactory);
+		devFactory.setHints(svgRoot);
+
 		// Check for a target medium
 		String medium = (String) transcoder.getTranscodingHints()
 				.get(SVGAbstractTranscoder.KEY_MEDIA);
@@ -925,11 +937,6 @@ public class CSSTranscodingHelper {
 			document.setTargetMedium(medium);
 		} catch (CSSMediaException e) {
 		}
-
-		// Set a DeviceFactory for the given medium
-		MyDeviceFactory devFactory = new MyDeviceFactory();
-		devFactory.setHints(svgRoot);
-		document.getImplementation().setDeviceFactory(devFactory);
 
 		// Set the user style sheet, if any
 		if (userSheetUri != null) {
@@ -947,6 +954,12 @@ public class CSSTranscodingHelper {
 		// If there is an alternate style sheet, set it
 		if (alt != null && (alt = alt.trim()).length() != 0) {
 			document.setSelectedStyleSheetSet(alt);
+		}
+
+		if (cssContext) {
+			// We are in CSS context, need to apply some rules
+			// see https://svgwg.org/specs/integration/#svg-css-sizing
+			TranscoderSizingHelper.defaultDimensions(svgRoot);
 		}
 
 		// Now fill the SVG document with computed styles
@@ -1027,11 +1040,11 @@ public class CSSTranscodingHelper {
 		ComputedCSSStyle style = elm.getComputedStyle(null);
 
 		// If we got any property, set the 'style' attribute
-		if (style.getLength() != 0) {
+		if (!style.isEmpty()) {
 			// Use getMinifiedCssText() instead of getCssText
 			// because EchoSVG does not support some longhands decomposed
 			// from shorthands like 'mask' or 'text-decoration'.
-			svgElm.setAttribute("style", style.getMinifiedCssText());
+			svgElm.setAttribute(SVGConstants.SVG_STYLE_ATTRIBUTE, style.getMinifiedCssText());
 		}
 	}
 
@@ -1042,37 +1055,106 @@ public class CSSTranscodingHelper {
 		}
 
 		// Make sure that we use SVG 1.2
-		svgDoc.getDocumentElement().setAttribute("version", "1.2");
+		SVGOMSVGElement svgSvgElm = (SVGOMSVGElement) svgDoc.getDocumentElement();
+		svgSvgElm.setAttribute("version", "1.2");
 
+		// Obtain width and height if possible
+		String xattr = fo.getAttributeNS(null, SVGConstants.SVG_X_ATTRIBUTE);
+		String yattr = fo.getAttributeNS(null, SVGConstants.SVG_Y_ATTRIBUTE);
+		String hattr = fo.getAttributeNS(null, SVGConstants.SVG_HEIGHT_ATTRIBUTE);
+		String wattr = fo.getAttributeNS(null, SVGConstants.SVG_WIDTH_ATTRIBUTE);
+		float width = numericWidth(fo, wattr);
+
+		// Create flowDiv element
 		Element flowDiv = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, "flowDiv");
+		// Create region element
 		Element flowRegion = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, "flowRegion");
+
 		flowRoot.appendChild(flowRegion);
 		flowRoot.appendChild(flowDiv);
 
+		// Compute the style
+		ComputedCSSStyle style = fo.getComputedStyle(null);
+		if (!style.isEmpty()) {
+			// Set to flowDiv in case there are inheritable properties
+			flowDiv.setAttribute(SVGConstants.SVG_STYLE_ATTRIBUTE, style.getMinifiedCssText());
+		}
+
 		DOMElement elm = fo.getFirstElementChild();
 		if (SVGConstants.SVG_NAMESPACE_URI.equals(elm.getNamespaceURI())) {
-			// Do not replace this one
-			Element svgElm = importElement(elm, svgDoc);
-			flowRoot.appendChild(svgElm);
+			if (SVGConstants.SVG_SVG_TAG.equals(elm.getLocalName())) {
+				// Do not replace this one
+				Element svgElm = importElement(elm, svgDoc);
+				flowRoot.appendChild(svgElm);
+			}
 		} else {
 			// Compute the style
-			ComputedCSSStyle style = elm.getComputedStyle(null);
+			style = elm.getComputedStyle(null);
 			// If a block element, compute box model
 			String display = style.getDisplay();
 			boolean isBlock = "block".equals(display) || "inline-block".equals(display);
 			if (isBlock) {
-				BoxValues box = style.getBoxValues(CSSUnit.CSS_PX);
-				if (box.getWidth() > 1e-4) {
-					box.fillBoxValues(style);
-				}
 				Element rect = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, "rect");
 				copyAttributes(fo, rect);
 				rect.setAttribute("visibility", "hidden");
-				flowRegion.appendChild(rect);
+
+				if (!xattr.isEmpty()) {
+					rect.setAttribute(SVGConstants.SVG_X_ATTRIBUTE, xattr);
+				}
+				if (!yattr.isEmpty()) {
+					rect.setAttribute(SVGConstants.SVG_Y_ATTRIBUTE, yattr);
+				}
+
+				BoxValues box = style.getBoxValues(CSSUnit.CSS_PX);
+				float blockWidth = box.getWidth();
+				if (blockWidth > 1e-4f) {
+					width = blockWidth;
+					box.fillBoxValues(style);
+				} else if (!wattr.isEmpty()) {
+					if ("0".equals(wattr)) {
+						return;
+					}
+					rect.setAttribute(SVGConstants.SVG_WIDTH_ATTRIBUTE, wattr);
+				}
 				rect.setAttribute("style", style.getMinifiedCssText());
-				replaceElement(elm, svgDoc, flowDiv, flowDiv);
+
+				flowRegion.appendChild(rect);
+
+				float height = replaceElement(elm, svgDoc, flowDiv, width);
+				String heightStr = "";
+				StyleValue cssVal = style.getCSSValue(SVGConstants.SVG_HEIGHT_ATTRIBUTE);
+				String s;
+				if (cssVal == null
+						|| CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(s = cssVal.getCssText())) {
+					if (!hattr.isEmpty()) {
+						if (!CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(hattr)) {
+							heightStr = hattr;
+						}
+					} else if (height > 1e-4f) {
+						heightStr = Float.toString(height + 0.1f);
+					}
+				} else {
+					heightStr = s;
+				}
+				if (!heightStr.isEmpty()) {
+					rect.setAttribute(SVGConstants.SVG_HEIGHT_ATTRIBUTE, heightStr);
+				}
 			} // Ignore non-blocks
 		}
+	}
+
+	private static float numericWidth(DOMElement origElt, String attrValue) {
+		float length;
+		if (!attrValue.isEmpty()) {
+			try {
+				length = Float.parseFloat(attrValue);
+			} catch (NumberFormatException e) {
+				length = svgRootWidth(origElt);
+			}
+		} else {
+			length = svgRootWidth(origElt);
+		}
+		return length;
 	}
 
 	private static void copyAttributes(DOMElement fo, Element rect) {
@@ -1081,53 +1163,296 @@ public class CSSTranscodingHelper {
 		}
 	}
 
-	private static void replaceElement(DOMElement elm, Document svgDoc, Element flowDiv,
-			Element svgParent) {
+	private static float replaceElement(DOMElement elm, Document svgDoc, Element svgParent,
+			float regionWidth) {
+		float deltaHeight = 0f;
 		ComputedCSSStyle style = elm.getComputedStyle(null);
+		float lineHeight = style.getComputedLineHeight(1.1f) / 0.75f; // line-height in px
+		float fontSize = style.getComputedFontSize() / 0.75f; // font-size in px
+		float exSize;
+		DOMDocument origDocument = elm.getOwnerDocument();
+		StyleDatabase sdb = origDocument.getStyleDatabase();
+		if (sdb != null) {
+			String fontFamily = style.getUsedFontFamily();
+			exSize = sdb.getExSizeInPt(fontFamily, fontSize) / 0.75f;
+		} else {
+			exSize = fontSize / 2f;
+		}
+
 		String display = style.getDisplay();
 		boolean isBlock = "block".equals(display) || "inline-block".equals(display);
 		String elemName;
 		if (isBlock) {
 			elemName = "flowPara";
+		} else if ("br".equalsIgnoreCase(elm.getLocalName())) {
+			elemName = "flowLine";
+			deltaHeight = fontSize;
 		} else {
 			elemName = "flowSpan";
 		}
 
-		Element flowElm = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, elemName);
-		if (style.getLength() != 0) {
-			flowElm.setAttribute("style", style.getMinifiedCssText());
-		}
-		svgParent.appendChild(flowElm);
+		int whiteSpace = convertWhitespace(elm, style);
+
+		Element flowElm;
 
 		if (elm.getFirstElementChild() == null) {
 			// No child elements
-			String content = elm.getTextContent();
-			String preserve = elm.getAttributeNS("http://www.w3.org/XML/1998/namespace", "space");
-			if (!"preserve".equalsIgnoreCase(preserve)) {
-				content = content.trim();
+			flowElm = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, elemName);
+			if (!style.isEmpty()) {
+				flowElm.setAttribute("style", style.getMinifiedCssText());
 			}
-			if (content.length() == 0) {
-				return;
+
+			if (elm.hasChildNodes()) {
+				String content = elm.getTextContent();
+				switch (whiteSpace) {
+				case WHITE_SPACE_NORMAL:
+					content = content.trim();
+					break;
+				case WHITE_SPACE_PRE_LINE:
+					content = content.replace(" ", "").replace("\t", "");
+					break;
+				default:
+				}
+				if (content.isEmpty()) {
+					return deltaHeight;
+				}
+				Text text = svgDoc.createTextNode(content);
+				flowElm.appendChild(text);
+				deltaHeight += computeHeight(content, regionWidth, lineHeight, exSize);
 			}
-			Text text = svgDoc.createTextNode(content);
-			flowElm.appendChild(text);
 		} else {
-			Iterator<DOMNode> it = elm.iterator();
-			while (it.hasNext()) {
-				DOMNode node = it.next();
-				if (node.getNodeType() == Node.ELEMENT_NODE) {
-					replaceElement((DOMElement) node, svgDoc, flowDiv, flowElm);
-				} else {
-					Text text = svgDoc.createTextNode(node.getNodeValue());
+			// Does it have text content?
+			if (!hasTextContent(elm, whiteSpace)) {
+				flowElm = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI,
+						SVG12Constants.SVG_FLOW_PARA_TAG);
+				if (!style.isEmpty()) {
+					flowElm.setAttribute("style", style.getMinifiedCssText());
+				}
+				Iterator<DOMElement> elmIt = elm.elementIterator();
+				while (elmIt.hasNext()) {
+					deltaHeight += replaceElement(elmIt.next(), svgDoc, flowElm, regionWidth);
+				}
+			} else {
+				flowElm = svgDoc.createElementNS(SVGConstants.SVG_NAMESPACE_URI, elemName);
+				if (!style.isEmpty()) {
+					flowElm.setAttribute("style", style.getMinifiedCssText());
+				}
+
+				StringBuilder buf = new StringBuilder();
+				Iterator<DOMNode> it = elm.iterator();
+				while (it.hasNext()) {
+					DOMNode node = it.next();
+					switch (node.getNodeType()) {
+					case Node.ELEMENT_NODE:
+						if (buf.length() > 0) {
+							String s = buf.toString();
+							Text text = svgDoc.createTextNode(s);
+							flowElm.appendChild(text);
+							buf.setLength(0);
+							deltaHeight += computeHeight(s, regionWidth, lineHeight, exSize);
+						}
+						deltaHeight += replaceElement((DOMElement) node, svgDoc, flowElm, regionWidth);
+						break;
+					case Node.TEXT_NODE:
+					case Node.CDATA_SECTION_NODE:
+						String s = node.getNodeValue();
+						if (s != null) {
+							switch (whiteSpace) {
+							case WHITE_SPACE_NORMAL:
+								s = s.trim().replace('\t', ' ');
+								break;
+							case WHITE_SPACE_PRE_LINE:
+								s = s.replace('\t', ' ').replace("  ", " ");
+								break;
+							default:
+							}
+							if (!s.isEmpty()) {
+								if (buf.length() > 0) {
+									buf.append(' ');
+								}
+								buf.append(s);
+							}
+						}
+						break;
+					}
+				}
+				if (buf.length() > 0) {
+					String s = buf.toString();
+					Text text = svgDoc.createTextNode(s);
 					flowElm.appendChild(text);
+					deltaHeight += computeHeight(s, regionWidth, lineHeight, exSize);
 				}
 			}
 		}
+		svgParent.appendChild(flowElm);
+
+		return deltaHeight;
 	}
+
+	/**
+	 * Sequences of white space are collapsed. Newline characters in the source are
+	 * handled the same as other white spaces. Lines are broken as necessary to fill
+	 * line boxes.
+	 */
+	private static final int WHITE_SPACE_NORMAL = 1;
+
+	/**
+	 * Sequences of white space are preserved. Lines are only broken at newline
+	 * characters in the source and at &lt;br&gt; elements.
+	 */
+	private static final int WHITE_SPACE_PRE = 2;
+
+	/**
+	 * Sequences of white space are preserved. Lines are broken at newline
+	 * characters, at &lt;br&gt;, and as necessary to fill line boxes.
+	 */
+	private static final int WHITE_SPACE_PRE_WRAP = 3;
+
+	/**
+	 * Sequences of white space are collapsed. Lines are broken at newline
+	 * characters, at &lt;br&gt;, and as necessary to fill line boxes.
+	 */
+	private static final int WHITE_SPACE_PRE_LINE = 4;
+
+	private static int convertWhitespace(DOMElement elm, ComputedCSSStyle style) {
+		int wsi;
+		String wsp = style.getWhiteSpace();
+		wsp = wsp.toLowerCase(Locale.ROOT);
+		switch (wsp) {
+		case "pre":
+		case "preserve nowrap":
+		case "nowrap preserve":
+			wsi = WHITE_SPACE_PRE;
+			break;
+		case "pre-wrap":
+		case "preserve wrap":
+		case "wrap preserve":
+			wsi = WHITE_SPACE_PRE_WRAP;
+			break;
+		case "pre-line":
+		case "preserve-breaks wrap":
+		case "wrap preserve-breaks":
+			wsi = WHITE_SPACE_PRE_LINE;
+			break;
+		default:
+			String preserve = elm.getAttributeNS("http://www.w3.org/XML/1998/namespace", "space");
+			if ("preserve".equalsIgnoreCase(preserve)) {
+				wsi = WHITE_SPACE_PRE;
+			} else {
+				wsi = WHITE_SPACE_NORMAL;
+			}
+		}
+		return wsi;
+	}
+
+	private static boolean hasTextContent(DOMElement elm, int whiteSpace) {
+		Iterator<DOMNode> it = elm.iterator();
+		while (it.hasNext()) {
+			DOMNode node = it.next();
+			switch (node.getNodeType()) {
+			case Node.TEXT_NODE:
+			case Node.CDATA_SECTION_NODE:
+				String s = node.getNodeValue();
+				if (s != null && !s.isEmpty()) {
+					switch (whiteSpace) {
+					case WHITE_SPACE_NORMAL:
+						s = s.trim();
+						break;
+					case WHITE_SPACE_PRE_LINE:
+						s = s.replace(" ", "").replace("\t", "");
+						break;
+					default:
+					}
+					if (!s.isEmpty()) {
+						return true;
+					}
+				}
+			default:
+			}
+		}
+		return false;
+	}
+
+	private static float computeHeight(String text, float width, float lineHeight, float exSize) {
+		int chWidth = (int) Math.floor(width / exSize);
+		// chWidth is the width of the box, expressed in chars.
+		if (chWidth == 0) {
+			return Float.NaN;
+		}
+		int lineCount = 1;
+		int tLen = text.length();
+		if (chWidth <= tLen) {
+			int lbound = 0;
+			int i = 0;
+			int from;
+			do {
+				from = i + chWidth;
+				if (from >= tLen) {
+					break;
+				}
+				i = lastNonLetterOrDigitIndex(text, from, lbound);
+				if (i == lbound) {
+					// Overflows
+					i = nonLetterOrDigitIndex(text, from, chWidth);
+				}
+				i++;
+				lbound = i;
+				lineCount++;
+			} while (i < tLen);
+		}
+
+		return lineHeight * lineCount;
+	}
+
+	static int nonLetterOrDigitIndex(CharSequence seq, int fromIndex, int upperBound) {
+		int i = fromIndex;
+		while (i < upperBound && Character.isLetterOrDigit(seq.charAt(i))) {
+			i++;
+		}
+		return i;
+	}
+
+	static int lastNonLetterOrDigitIndex(CharSequence seq, int fromIndex, int lowerBound) {
+		int i = fromIndex;
+		while (i > lowerBound && Character.isLetterOrDigit(seq.charAt(i))) {
+			i--;
+		}
+		return i;
+	}
+
+	private static float svgRootWidth(DOMElement fo) {
+		DOMNode n = fo;
+		do {
+			n = n.getParentNode();
+		} while (n != null && !SVGConstants.SVG_SVG_TAG.equalsIgnoreCase(n.getLocalName()));
+
+		DOMElement svgRoot = (DOMElement) n;
+		if (svgRoot != null) {
+			ComputedCSSStyle rootStyle = svgRoot.getComputedStyle(null);
+			StyleValue cssVal = rootStyle.getCSSValue(SVGConstants.SVG_WIDTH_ATTRIBUTE);
+			if (cssVal != null && cssVal.getPrimitiveType() == Type.NUMERIC) {
+				CSSTypedValue vWidth = (CSSTypedValue) cssVal;
+				if (CSSUnit.isLengthUnitType(vWidth.getUnitType())) {
+					return vWidth.getFloatValue();
+				}
+			}
+		}
+
+		float w;
+		StyleDatabase sdb = fo.getOwnerDocument().getStyleDatabase();
+		if (sdb != null) {
+			w = sdb.getDeviceWidth();
+		} else {
+			w = 400f;
+		}
+		return w;
+	}
+
+	// Device Factory
 
 	private class MyDeviceFactory implements DeviceFactory {
 
-		private MyStyleDatabase sdb = new MyStyleDatabase();
+		private final MyStyleDatabase sdb = new MyStyleDatabase();
 
 		private float height = 0f, width = 0f;
 
@@ -1149,15 +1474,21 @@ public class CSSTranscodingHelper {
 			if (width != null) {
 				this.width = width.floatValue();
 			} else {
-				String w = svgRoot.getAttribute("width");
-				if (w.length() != 0) {
-					try {
-						this.width = Float.parseFloat(w);
-					} catch (NumberFormatException e) {
+				try {
+					ComputedCSSStyle style = svgRoot.getComputedStyle(null);
+					StyleValue val = style.getCSSValue(SVGConstants.SVG_WIDTH_ATTRIBUTE);
+					if (val != null && val.getPrimitiveType() == Type.NUMERIC) {
+						this.width = ((CSSTypedValue) val).getFloatValue();
 					}
+				} catch (RuntimeException e) {
 				}
-				if (this.width == 0) {
-					this.width = 595f; // A4
+				if (this.width == 0f) {
+					width = (Float) transcodingHints.get(SVGAbstractTranscoder.KEY_DEFAULT_WIDTH);
+					if (width != null) {
+						this.width = width.floatValue();
+					} else {
+						this.width = 400f;
+					}
 				}
 			}
 			// Height
@@ -1165,15 +1496,21 @@ public class CSSTranscodingHelper {
 			if (height != null) {
 				this.height = height.floatValue();
 			} else {
-				String h = svgRoot.getAttribute("height");
-				if (h.length() != 0) {
-					try {
-						this.height = Float.parseFloat(h);
-					} catch (NumberFormatException e) {
+				try {
+					ComputedCSSStyle style = svgRoot.getComputedStyle(null);
+					StyleValue val = style.getCSSValue(SVGConstants.SVG_HEIGHT_ATTRIBUTE);
+					if (val != null && val.getPrimitiveType() == Type.NUMERIC) {
+						this.height = ((CSSTypedValue) val).getFloatValue();
 					}
+				} catch (RuntimeException e) {
 				}
 				if (this.height == 0) {
-					this.height = 842f; // A4
+					height = (Float) transcodingHints.get(SVGAbstractTranscoder.KEY_DEFAULT_HEIGHT);
+					if (height != null) {
+						this.height = height.floatValue();
+					} else {
+						this.height = 400f;
+					}
 				}
 			}
 		}

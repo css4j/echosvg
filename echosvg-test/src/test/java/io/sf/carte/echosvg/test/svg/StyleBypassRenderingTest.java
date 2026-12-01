@@ -1356,6 +1356,16 @@ public class StyleBypassRenderingTest extends AbstractBypassRenderingCheck {
 	}
 
 	@Test
+	public void testHTMLEmbedCascadedSizing() throws TranscoderException, IOException {
+		test("samples/tests/spec/styling/cascadedSizing.xhtml");
+	}
+
+	@Test
+	public void testHTMLEmbedDefaultSizing() throws TranscoderException, IOException {
+		test("samples/tests/spec/styling/defaultSizing.xhtml");
+	}
+
+	@Test
 	public void testNesting() throws TranscoderException, IOException {
 		test("samples/tests/spec2/styling/nesting.svg");
 	}
