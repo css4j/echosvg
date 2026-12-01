@@ -19,6 +19,7 @@
 package io.sf.carte.echosvg.css.engine;
 
 import org.w3c.dom.Document;
+import org.w3c.dom.Node;
 
 import io.sf.carte.doc.style.css.nsac.Parser;
 import io.sf.carte.echosvg.css.engine.value.ShorthandManager;
@@ -87,5 +88,19 @@ public class SVG12CSSEngine extends SVGCSSEngine {
 	public static final int SOLID_OPACITY_INDEX = SOLID_COLOR_INDEX + 1;
 	public static final int TEXT_ALIGN_INDEX = SOLID_OPACITY_INDEX + 1;
 	public static final int FINAL_INDEX = TEXT_ALIGN_INDEX;
+
+	/**
+	 * Invalidates all the properties of the given node.
+	 */
+	protected void invalidateProperties(Node node, int[] properties, boolean[] updated,
+			boolean recascade) {
+		try {
+			super.invalidateProperties(node, properties, updated, recascade);
+		} catch (ArrayIndexOutOfBoundsException e) {
+			// XXX Got a referenced non-1.2 document, use brute force
+			CSSStylableElement elt = (CSSStylableElement) node;
+			elt.setComputedStyleMap(null, null);
+		}
+	}
 
 }
