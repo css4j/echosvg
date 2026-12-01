@@ -99,6 +99,58 @@ public class SamplesSpec12RenderingTest extends AbstractSamplesRendering {
 		testNV("samples/tests/spec12/structure/multi2.svg");
 	}
 
+	// structure/opera
+
+	@Test
+	public void testOpera0_0_0() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-0-0.svg");
+	}
+
+	@Test
+	public void testOpera0_0_2() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-0-2.svg");
+	}
+
+	@Test
+	public void testOpera0_0_4() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-0-4.svg");
+	}
+
+	@Test
+	public void testOpera0_2_0() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-2-0.svg");
+	}
+
+	@Test
+	public void testOpera0_2_2() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-2-2.svg");
+	}
+
+	@Test
+	public void testOpera0_2_4() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-0-2-4.svg");
+	}
+
+	@Test
+	public void testOpera1_0_0() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-1-0-0.svg");
+	}
+
+	@Test
+	public void testOpera1_0_2() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-1-0-2.svg");
+	}
+
+	@Test
+	public void testOpera2_0_0() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-2-0-0.svg");
+	}
+
+	@Test
+	public void testOpera3_0_0() throws TranscoderException, IOException {
+		testNV("samples/tests/spec12/structure/opera/opera-3-0-0.svg");
+	}
+
 	@Test
 	public void testOperaSubImage() throws TranscoderException, IOException {
 		testNV("samples/tests/spec12/structure/opera/opera-subImage.svg");
