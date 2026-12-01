@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!--
+
+   See the NOTICE file distributed with this work for additional
+   information regarding copyright ownership.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+-->
+<!-- ====================================================================== -->
+<!-- Default sizing algorithm in CSS context.                               -->
+<!-- See https://svgwg.org/specs/integration/#svg-css-sizing                -->
+<!--                                                                        -->
+<!-- @author github.com/carlosame                                           -->
+<!-- @version $Id$    -->
+<!-- ====================================================================== -->
+<html>
+<head>
+<title>Default sizing algorithm in CSS context</title>
+<style>
+text.itemdesc {
+  fill: #175a9e;
+}
+</style>
+</head>
+<body>
+<!-- svg elements without a namespace declaration are legal in plain HTML -->
+<svg>
+  <style>
+/*<![CDATA[*/
+
+svg {
+    font: 8pt "Open Sans", sans-serif;
+}
+circle {
+  stroke-width: 4px;
+}
+ellipse {
+  stroke-width: 3px;
+}
+text {
+    font-size: 11pt;
+}
+@media screen {
+  circle {
+    stroke-width: 2px;
+  }
+  ellipse {
+    stroke-width: 0.8px;
+  }
+}
+
+@media print {
+  text.itemdesc {
+    font-family: "Ubuntu Mono";
+    font-size: 14pt;
+  }
+}
+
+/*]]>*/
+  </style>
+  <g>
+  <circle cx="167" cy="100" r="10" style="fill:#0000ff; stroke:#000044"/>
+  <circle cx="90" cy="45" r="10" style="fill:#ff0000; stroke:#440000"/>
+  <circle cx="187" cy="45" r="10" style="fill:#ffff00; stroke:#868400"/>
+  <circle cx="80" cy="100" r="10" style="fill:#00ff00; stroke:#027a00"/>
+  <ellipse cx="167" cy="100" rx="67" ry="43" transform="rotate(-20 167 100)"
+style="fill:#0000ff4c; stroke:#0000ff"/>
+  <ellipse cx="90" cy="50" rx="67" ry="43" transform="rotate(-20 90 50)"
+style="fill:#ff00004c; stroke:#ff0000"/>
+  <ellipse cx="187" cy="50" rx="67" ry="43" transform="rotate(30 187 50)"
+style="fill:#ffff004c; stroke:#ffff00"/>
+  <ellipse cx="80" cy="100" rx="67" ry="43" transform="rotate(30 80 100)"
+style="fill:#00ff004c; stroke:#00ff00"/>
+  <text x="73" y="20" class="itemdesc" text-anchor="middle">SVG</text>
+  <text x="210" y="20" class="itemdesc" text-anchor="middle">HTML</text>
+  <text x="50" y="130" class="itemdesc" text-anchor="middle">XHTML</text>
+  <text x="197" y="130" class="itemdesc" text-anchor="middle">SVGZ</text>
+  </g>
+</svg>
+</body>
+</html>

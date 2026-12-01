@@ -18,19 +18,35 @@
  */
 package io.sf.carte.echosvg.transcoder.impl;
 
+import java.io.IOException;
+import java.io.StringReader;
+
 import org.w3c.css.om.unit.CSSUnit;
 import org.w3c.dom.DOMException;
-import org.w3c.dom.Element;
 
 import io.sf.carte.doc.style.css.CSSExpressionValue;
+import io.sf.carte.doc.style.css.CSSMathFunctionValue;
 import io.sf.carte.doc.style.css.CSSTypedValue;
 import io.sf.carte.doc.style.css.CSSValue.CssType;
+import io.sf.carte.doc.style.css.nsac.CSSParseException;
+import io.sf.carte.doc.style.css.nsac.LexicalUnit;
+import io.sf.carte.doc.style.css.parser.CSSParser;
 import io.sf.carte.doc.style.css.property.Evaluator;
 import io.sf.carte.doc.style.css.property.StyleValue;
 import io.sf.carte.doc.style.css.property.ValueFactory;
 import io.sf.carte.doc.style.css.property.ValueList;
+import io.sf.carte.echosvg.anim.dom.SVGGeometryProperty;
+import io.sf.carte.echosvg.anim.dom.SVGOMDocument;
+import io.sf.carte.echosvg.anim.dom.SVGOMSVGElement;
+import io.sf.carte.echosvg.bridge.BridgeContext;
+import io.sf.carte.echosvg.css.engine.CSSEngine;
+import io.sf.carte.echosvg.css.engine.SVGCSSEngine;
+import io.sf.carte.echosvg.css.engine.StyleMap;
+import io.sf.carte.echosvg.css.engine.value.Value;
+import io.sf.carte.echosvg.css.engine.value.ValueManager;
 import io.sf.carte.echosvg.transcoder.TranscoderException;
 import io.sf.carte.echosvg.util.CSSConstants;
+import io.sf.carte.echosvg.util.SVGConstants;
 
 /**
  * Helper methods for SVG sizing.
@@ -70,32 +86,68 @@ public class SizingHelper {
 	 * </ul>
 	 * 
 	 * @param svgRoot the outer svg element.
+	 * @param ctx     the bridge context.
 	 */
-	public static void defaultDimensions(Element svgRoot) {
-		String width = svgRoot.getAttribute("width").trim();
-		String height = svgRoot.getAttribute("height").trim();
+	public static void defaultDimensions(SVGOMSVGElement svgRoot, BridgeContext ctx) {
+		String width = svgRoot.getAttribute(SVGConstants.SVG_WIDTH_ATTRIBUTE).trim();
+		String height = svgRoot.getAttribute(SVGConstants.SVG_HEIGHT_ATTRIBUTE).trim();
+		if (width.isEmpty() || CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(width)) {
+			SVGOMDocument doc = (SVGOMDocument) svgRoot.getOwnerDocument();
+			ctx.initializeDocument(doc);
+			CSSEngine eng = doc.getCSSEngine();
+			StyleMap sm = eng.getCascadedStyleMap(svgRoot, null);
+			svgRoot.setComputedStyleMap(null, sm);
+			Value v = sm.getValue(SVGCSSEngine.WIDTH_INDEX);
+			if (v != null) {
+				v = ((SVGGeometryProperty) svgRoot.getWidth()).computeValue(sm);
+				if (v != null) {
+					width = v.getCssText();
+				}
+			}
+		}
+		if (height.isEmpty() || CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(height)) {
+			StyleMap sm;
+			SVGOMDocument doc = (SVGOMDocument) svgRoot.getOwnerDocument();
+			CSSEngine eng = doc.getCSSEngine();
+			if (eng == null) {
+				ctx.initializeDocument(doc);
+				eng = doc.getCSSEngine();
+				sm = eng.getCascadedStyleMap(svgRoot, null);
+				svgRoot.setComputedStyleMap(null, sm);
+			} else {
+				sm = svgRoot.getComputedStyleMap(null);
+			}
+			Value v = sm.getValue(SVGCSSEngine.HEIGHT_INDEX);
+			if (v != null) {
+				v = ((SVGGeometryProperty) svgRoot.getHeight()).computeValue(sm);
+				if (v != null) {
+					height = v.getCssText();
+				}
+			}
+		}
 
 		if (width.isEmpty() || CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(width)) {
 			defaultWidth(svgRoot, height);
 		}
 
 		if (height.isEmpty() || CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(height)) {
-			String viewBox = svgRoot.getAttribute("viewBox").trim();
-			if (viewBox.isEmpty()) {
-				svgRoot.setAttribute("height", "150px");
+			String viewBox = svgRoot.getAttribute(SVGConstants.SVG_VIEW_BOX_ATTRIBUTE);
+			if (viewBox.isBlank()) {
+				setDummyAttribute(svgRoot, SVGConstants.SVG_HEIGHT_ATTRIBUTE,
+						SVGCSSEngine.HEIGHT_INDEX, "150px");
 			}
 		}
 	}
 
-	private static void defaultWidth(Element svgRoot, String height) {
-		String viewBox = svgRoot.getAttribute("viewBox").trim();
+	private static void defaultWidth(SVGOMSVGElement svgRoot, String height) {
+		String viewBox = svgRoot.getAttribute(SVGConstants.SVG_VIEW_BOX_ATTRIBUTE);
 		String width;
-		if (viewBox.isEmpty()) {
+		if (viewBox.isBlank()) {
 			width = "300px";
 		} else if (!height.isEmpty() && !CSSConstants.CSS_AUTO_VALUE.equalsIgnoreCase(height)) {
 			try {
 				float ratio = computeAspectRatio(viewBox);
-				float fh = floatValue(height);
+				float fh = lengthValue(height);
 				if (!Float.isNaN(ratio) && !Float.isNaN(fh)) {
 					width = Float.toString(ratio * fh);
 				} else {
@@ -112,7 +164,28 @@ public class SizingHelper {
 			return;
 		}
 
-		svgRoot.setAttribute("width", width);
+		setDummyAttribute(svgRoot, SVGConstants.SVG_WIDTH_ATTRIBUTE, SVGCSSEngine.WIDTH_INDEX,
+				width);
+	}
+
+	private static void setDummyAttribute(SVGOMSVGElement svgRoot, String attrName,
+			int propertyIndex, String value) {
+		svgRoot.setAttributeNS(null, attrName, value);
+
+		// Update the style map
+		LexicalUnit lu;
+		try {
+			lu = new CSSParser().parsePropertyValue(new StringReader(value));
+		} catch (CSSParseException | IOException e) {
+			return;
+		}
+		SVGOMDocument doc = (SVGOMDocument) svgRoot.getOwnerDocument();
+		CSSEngine eng = doc.getCSSEngine();
+		ValueManager vm = eng.getValueManagers()[propertyIndex];
+		Value v = vm.createValue(lu, eng);
+		StyleMap sm = svgRoot.getComputedStyleMap(null);
+		sm.putValue(propertyIndex, v);
+		sm.putMask(propertyIndex, StyleMap.NON_CSS_ORIGIN);
 	}
 
 	static float computeAspectRatio(String viewBox) throws DOMException {
@@ -125,7 +198,7 @@ public class SizingHelper {
 		return numbers[2] / numbers[3];
 	}
 
-	static boolean computeRectangle(StyleValue value, float[] numbers) throws DOMException {
+	private static boolean computeRectangle(StyleValue value, float[] numbers) throws DOMException {
 		if (value.getCssValueType() != CssType.LIST) {
 			return false;
 		}
@@ -154,6 +227,12 @@ public class SizingHelper {
 					return false;
 				}
 				break;
+			case MATH_FUNCTION:
+				eval = new Evaluator(CSSUnit.CSS_NUMBER);
+				typed = eval.evaluateFunction((CSSMathFunctionValue) value);
+				if (typed.getUnitType() != CSSUnit.CSS_NUMBER) {
+					return false;
+				}
 			default:
 				return false;
 			}
@@ -162,7 +241,7 @@ public class SizingHelper {
 		return true;
 	}
 
-	static float floatValue(String number) throws TranscoderException, DOMException {
+	static float lengthValue(String number) throws TranscoderException, DOMException {
 		ValueFactory factory = new ValueFactory();
 		StyleValue value = factory.parseProperty(number);
 
@@ -174,30 +253,28 @@ public class SizingHelper {
 		switch (value.getPrimitiveType()) {
 		case NUMERIC:
 			typed = (CSSTypedValue) value;
-			if (typed.getUnitType() != CSSUnit.CSS_NUMBER) {
-				if (CSSUnit.isRelativeLengthUnitType(typed.getUnitType())) {
-					throw new TranscoderException("Leave value unchanged.");
-				}
-				// Either an absolute length or a wrong value
-				return typed.getFloatValue(CSSUnit.CSS_PX);
-			}
 			break;
 		case EXPRESSION:
 			Evaluator eval = new Evaluator(CSSUnit.CSS_NUMBER);
 			typed = eval.evaluateExpression((CSSExpressionValue) value);
-			if (typed.getUnitType() != CSSUnit.CSS_NUMBER) {
-				if (CSSUnit.isRelativeLengthUnitType(typed.getUnitType())) {
-					throw new TranscoderException("Leave value unchanged.");
-				}
-				// Either an absolute length or a wrong value
-				return typed.getFloatValue(CSSUnit.CSS_PX);
-			}
+			break;
+		case MATH_FUNCTION:
+			eval = new Evaluator(CSSUnit.CSS_NUMBER);
+			typed = eval.evaluateFunction((CSSMathFunctionValue) value);
 			break;
 		default:
 			throw new DOMException(DOMException.SYNTAX_ERR, "Wrong dimension.");
 		}
 
-		return typed.getFloatValue(CSSUnit.CSS_NUMBER);
+		if (typed.getUnitType() != CSSUnit.CSS_NUMBER) {
+			if (CSSUnit.isRelativeLengthUnitType(typed.getUnitType())) {
+				throw new TranscoderException("Leave value unchanged.");
+			}
+			// Either an absolute length or a wrong value
+			return typed.getFloatValue(CSSUnit.CSS_PX);
+		}
+
+		return typed.getFloatValue();
 	}
 
 }

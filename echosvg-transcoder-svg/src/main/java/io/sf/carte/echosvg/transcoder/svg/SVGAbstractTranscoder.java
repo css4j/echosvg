@@ -42,6 +42,7 @@ import io.sf.carte.echosvg.anim.dom.SAXSVGDocumentFactory;
 import io.sf.carte.echosvg.anim.dom.SVG12DOMImplementation;
 import io.sf.carte.echosvg.anim.dom.SVGDOMImplementation;
 import io.sf.carte.echosvg.anim.dom.SVGOMDocument;
+import io.sf.carte.echosvg.anim.dom.SVGOMSVGElement;
 import io.sf.carte.echosvg.bridge.BaseScriptingEnvironment;
 import io.sf.carte.echosvg.bridge.BridgeContext;
 import io.sf.carte.echosvg.bridge.BridgeException;
@@ -199,7 +200,10 @@ public abstract class SVGAbstractTranscoder extends io.sf.carte.echosvg.transcod
 			height = initialImageSize(KEY_DEFAULT_HEIGHT, KEY_MAX_HEIGHT, height);
 		}
 
-		ctx = createBridgeContext(svgDoc);
+		// Context could have been initialized during initial sizing
+		if (ctx == null) {
+			ctx = createBridgeContext(svgDoc);
+		}
 
 		// build the GVT tree
 		builder = new GVTBuilder();
@@ -314,11 +318,14 @@ public abstract class SVGAbstractTranscoder extends io.sf.carte.echosvg.transcod
 	 */
 	private SVGOMDocument importAsSVGDocument(Document document, String uri)
 			throws TranscoderException {
+		boolean cssContext = false;
+
 		// Obtain the document element and DocumentType
 		Element docElm = document.getDocumentElement();
 		// Check whether the document element is a SVG element anyway
 		if (!SVGConstants.SVG_NAMESPACE_URI.equals(docElm.getNamespaceURI())
 				&& !"svg".equalsIgnoreCase(docElm.getTagName())) {
+			cssContext = true;
 			// Not a SVG document, either locate KEY_SVG_SELECTOR
 			// or get the first SVG element
 			String selector = (String) hints.get(KEY_SVG_SELECTOR);
@@ -359,9 +366,6 @@ public abstract class SVGAbstractTranscoder extends io.sf.carte.echosvg.transcod
 					}
 					// Set the right namespace
 					docElm = replaceSVGRoot(docElm);
-				} else {
-					// We are in CSS context
-					SizingHelper.defaultDimensions(docElm);
 				}
 			}
 		}
@@ -386,6 +390,14 @@ public abstract class SVGAbstractTranscoder extends io.sf.carte.echosvg.transcod
 			svgDocument.setParsedURL(url);
 		}
 
+		if (cssContext) {
+			// We are in CSS context and need to apply some rules
+			// see https://svgwg.org/specs/integration/#svg-css-sizing
+			assert ctx == null;
+			ctx = createBridgeContext(svgDocument);
+			SizingHelper.defaultDimensions((SVGOMSVGElement) svgDocument.getDocumentElement(), ctx);
+		}
+
 		return svgDocument;
 	}
 
@@ -394,11 +406,6 @@ public abstract class SVGAbstractTranscoder extends io.sf.carte.echosvg.transcod
 				XMLConstants.XMLNS_ATTRIBUTE, SVGConstants.SVG_NAMESPACE_URI);
 		Element newRoot = replaceNamespace(docElm);
 		docElm.getParentNode().replaceChild(newRoot, docElm);
-
-		// We are in CSS context and need to apply some rules
-		// see https://svgwg.org/specs/integration/#svg-css-sizing
-		SizingHelper.defaultDimensions(newRoot);
-
 		return newRoot;
 	}
 

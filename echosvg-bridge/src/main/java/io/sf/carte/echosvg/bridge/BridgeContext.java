@@ -372,7 +372,7 @@ public class BridgeContext implements ErrorConstants, CSSContext, ColorContext, 
 	/**
 	 * Initializes the given document.
 	 */
-	protected void initializeDocument(Document document) {
+	public void initializeDocument(Document document) {
 		SVGOMDocument doc = (SVGOMDocument) document;
 		CSSEngine eng = doc.getCSSEngine();
 		if (eng == null) {

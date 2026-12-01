@@ -828,6 +828,16 @@ public class SamplesSpecRenderingTest extends AbstractSamplesRendering {
 	}
 
 	@Test
+	public void testHTMLEmbedCascadedSizing() throws TranscoderException, IOException {
+		testHTML("samples/tests/spec/styling/cascadedSizing.html");
+	}
+
+	@Test
+	public void testHTMLEmbedDefaultSizing() throws TranscoderException, IOException {
+		testHTML("samples/tests/spec/styling/defaultSizing.html");
+	}
+
+	@Test
 	public void testXHTMLEmbed() throws TranscoderException, IOException {
 		testXHTML("samples/tests/spec/styling/css3.xhtml");
 	}
