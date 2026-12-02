@@ -108,6 +108,7 @@ Maven repository using [`genindex.py`](https://raw.githubusercontent.com/carlosa
 cd /path/to/css4j.github.io/maven/io/sf
 genindex.py -t -r carte
 ```
+This may take some time.
 
 If the changes to the `css4j.github.io` repository look correct, commit them.
 

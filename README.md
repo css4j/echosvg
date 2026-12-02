@@ -4,17 +4,14 @@
 handle images in the Scalable Vector Graphics (SVG) format for various purposes,
 such as viewing, generation or manipulation.
 
- EchoSVG supports most of modern CSS and is partly compatible with SVG2. Runs on
-Java 8 or later (forthcoming Version 3.0 shall require Java 11).
+ EchoSVG supports most of modern CSS and is partly compatible with SVG2. Versions
+1._x_ and 2._x_ run on Java 8 or later but 3._x_ requires a minimum of Java 11.
 
 This document mostly contains information of interest to developers, like how to
 build from source or run tests. If you want general information (like how to use
-the binaries) you are invited to read the [Wiki](https://github.com/css4j/echosvg/wiki),
-especially the part about [why this fork was created](https://github.com/css4j/echosvg/wiki/Why-EchoSVG).
+the binaries) you are invited to read the [Wiki](https://github.com/css4j/echosvg/wiki).
 
-If you are using Apache Batik you may want to read [how Batik's testing
-infrastructure was improved](https://github.com/css4j/echosvg/wiki/From-Batik-test-suite-to-EchoSVG-tests),
-and if you decide to switch to EchoSVG, the [MIGRATING_FROM_BATIK](https://github.com/css4j/echosvg/blob/master/MIGRATING_FROM_BATIK.md)
+If you are using Apache Batik and decide to switch to EchoSVG, the [MIGRATING_FROM_BATIK](https://github.com/css4j/echosvg/blob/master/MIGRATING_FROM_BATIK.md)
 document may be of help.
 
 <br/>
@@ -246,7 +243,7 @@ subproject in Eclipse, you may prefer to keep that project closed.
 
 <br/>
 
-## Usage from a Gradle project
+## Usage in a Gradle project
 
 If your Gradle project depends on echosvg, you can use this project's own Maven
 repository in a `repositories` section of your build file:
@@ -269,13 +266,18 @@ repositories {
     }
 }
 ```
-please use that repository **only** for the artifact groups that it supplies
-(basically those listed in the above `includeGroup` statements).
-
-Then, in your `build.gradle` file you can list the dependencies, for example:
+Then, in your `build.gradle` file you can list the dependencies, for example the
+generic transcoder:
 ```groovy
 dependencies {
     implementation "io.sf.carte:echosvg-transcoder:${echosvgVersion}"
+}
+```
+although if you just want to convert SVG to PNG or other raster image formats,
+use this:
+```groovy
+dependencies {
+    implementation "io.sf.carte:echosvg-transcoder-svg:${echosvgVersion}"
 }
 ```
 or, if you want all of the main modules:
@@ -285,7 +287,58 @@ dependencies {
 }
 ```
 where `echosvgVersion` would be defined in a `gradle.properties` file (current
-version is `2.5`).
+version is `3.0`).
+
+<br/>
+
+## Usage in a Maven project
+
+Please add css4j's Maven repository to your POM or settings file:
+
+```xml
+<repositories>
+    <repository>
+        <id>css4j</id>
+        <name>CSS4J repository</name>
+        <url>https://css4j.github.io/maven/</url>
+    </repository>
+</repositories>
+```
+
+Then add the relevant modules to the `<dependencies>` section of your `pom.xml`:
+
+For example, for the SVG generator:
+
+```xml
+<!-- This artifact is not in Maven Central -->
+<dependency>
+    <groupId>io.sf.carte</groupId>
+    <artifactId>echosvg-svggen</artifactId>
+    <version>${echosvg.version}</version>
+</dependency>
+```
+To transcode SVG to PNG or other raster image formats:
+
+```xml
+<!-- This artifact is not in Maven Central -->
+<dependency>
+    <groupId>io.sf.carte</groupId>
+    <artifactId>echosvg-transcoder-svg</artifactId>
+    <version>${echosvg.version}</version>
+</dependency>
+```
+Or if you want all the modules:
+
+```xml
+<!-- This artifact is not in Maven Central -->
+<dependency>
+    <groupId>io.sf.carte</groupId>
+    <artifactId>echosvg-all</artifactId>
+    <version>${echosvg.version}</version>
+</dependency>
+```
+where `echosvg.version` would be defined as a property, with the desired release
+version.
 
 <br/>
 
